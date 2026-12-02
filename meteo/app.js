@@ -81,7 +81,8 @@
 
   function renderHeader(data) {
     const m = data.meta;
-    document.getElementById('meta-line').textContent = `Agg. ${fmtDateShort(m.generated_at_utc)}`;
+    const prefix = m.is_live ? 'Live · ' : 'Agg. ';
+    document.getElementById('meta-line').textContent = `${prefix}${fmtDateShort(m.generated_at_utc)}`;
     document.getElementById('members-badge').textContent = `${m.total_members_15d} membri`;
     // Su desktop tieni aperto il pannello tecnico, su iPhone chiuso per pulizia
     const details = document.getElementById('tech-details');
@@ -437,15 +438,40 @@
     renderRainChart(data);
   }
 
+  function renderDashboard(data) {
+    renderHeader(data);
+    renderPhases(data);
+    renderTechnical(data);
+    renderAll(data);
+  }
+
+  function setupRefreshButton() {
+    const btn = document.getElementById('refresh-btn');
+    if (!btn || typeof window.fetchLiveOutlook !== 'function') return;
+    btn.addEventListener('click', async () => {
+      btn.classList.add('loading');
+      const metaEl = document.getElementById('meta-line');
+      const prevText = metaEl.textContent;
+      metaEl.textContent = 'Scarico modelli live…';
+      try {
+        cachedData = await window.fetchLiveOutlook();
+        renderDashboard(cachedData);
+      } catch (err) {
+        console.error(err);
+        metaEl.textContent = prevText;
+      } finally {
+        btn.classList.remove('loading');
+      }
+    });
+  }
+
   async function init() {
+    setupRefreshButton();
     try {
       const res = await fetch(`${DATA_URL}?t=${Date.now()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       cachedData = await res.json();
-      renderHeader(cachedData);
-      renderPhases(cachedData);
-      renderTechnical(cachedData);
-      renderAll(cachedData);
+      renderDashboard(cachedData);
 
       let resizeTimer;
       window.addEventListener('resize', () => {

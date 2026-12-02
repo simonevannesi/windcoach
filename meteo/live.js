@@ -1,0 +1,430 @@
+/**
+ * Motore ensemble live nel browser (Open-Meteo CORS) per il pulsante Aggiorna.
+ * Scarica in parallelo ECMWF IFS (51m), ECMWF AIFS (51m), NOAA GEFS (31m, 35gg),
+ * GEM (21m) + NAO (Azzorre-Islanda) e ricalcola fasi, grafici e tabelle al volo.
+ */
+(function () {
+  'use strict';
+
+  const LAT = 43.87;
+  const LON = 10.24;
+  const AZORES = [37.74, -25.67];
+  const ICELAND = [64.15, -21.94];
+
+  const MODELS = [
+    { id: 'ecmwf_ifs025', name: 'ECMWF IFS', short: 'ECMWF', days: 15, weight: 0.35, hasWind: true },
+    { id: 'ecmwf_aifs025', name: 'ECMWF AIFS (AI)', short: 'AIFS', days: 15, weight: 0.25, hasWind: false },
+    { id: 'gfs_seamless', name: 'NOAA GEFS', short: 'GEFS', days: 35, weight: 0.25, hasWind: true },
+    { id: 'gem_global', name: 'GEM Canadese', short: 'GEM', days: 16, weight: 0.15, hasWind: false },
+  ];
+
+  const MONTHS_IT = ['', 'Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+  const REGIME_SHORT = {
+    high_pressure: 'Alta Pressione',
+    atlantic_wet: 'Atlantico / Piogge',
+    cold_ne: 'Grecale / Fresco',
+    variable: 'Variabile',
+  };
+
+  async function getJson(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  async function fetchModel(cfg) {
+    const vars = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'pressure_msl_mean'];
+    if (cfg.hasWind) vars.push('wind_speed_10m_max', 'wind_direction_10m_dominant');
+    const url =
+      `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${LAT}&longitude=${LON}` +
+      `&daily=${vars.join(',')}&models=${cfg.id}&forecast_days=${cfg.days}&timezone=Europe/Rome`;
+    const data = await getJson(url);
+    const daily = data.daily || {};
+    const times = daily.time || [];
+
+    const suffixes = Object.keys(daily)
+      .filter((k) => k === 'temperature_2m_max' || k.startsWith('temperature_2m_max_member'))
+      .map((k) => k.slice('temperature_2m_max'.length))
+      .sort();
+
+    const days = {};
+    for (let i = 0; i < times.length; i++) {
+      const list = [];
+      for (const suf of suffixes) {
+        const tmax = daily[`temperature_2m_max${suf}`]?.[i];
+        const tmin = daily[`temperature_2m_min${suf}`]?.[i];
+        if (tmax == null || tmin == null) continue;
+        const prec = daily[`precipitation_sum${suf}`]?.[i] ?? 0;
+        const mslp = daily[`pressure_msl_mean${suf}`]?.[i] ?? null;
+        const wspd = cfg.hasWind ? (daily[`wind_speed_10m_max${suf}`]?.[i] ?? null) : null;
+        const wdir = cfg.hasWind ? (daily[`wind_direction_10m_dominant${suf}`]?.[i] ?? null) : null;
+        list.push({ tmax, tmin, tmean: 0.5 * (tmax + tmin), prec, mslp, wspd, wdir });
+      }
+      if (list.length) days[times[i]] = list;
+    }
+    return { ...cfg, memberCount: suffixes.length, days };
+  }
+
+  async function fetchNao() {
+    try {
+      const [az, ic] = await Promise.all([
+        getJson(`https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${AZORES[0]}&longitude=${AZORES[1]}&daily=pressure_msl_mean&models=gfs_seamless&forecast_days=35&timezone=UTC`),
+        getJson(`https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${ICELAND[0]}&longitude=${ICELAND[1]}&daily=pressure_msl_mean&models=gfs_seamless&forecast_days=35&timezone=UTC`),
+      ]);
+      const azD = az.daily || {};
+      const icD = ic.daily || {};
+      const times = azD.time || [];
+      const suffixes = Object.keys(azD)
+        .filter((k) => k === 'pressure_msl_mean' || k.startsWith('pressure_msl_mean_member'))
+        .map((k) => k.slice('pressure_msl_mean'.length));
+
+      const out = {};
+      for (let i = 0; i < times.length; i++) {
+        const dt = new Date(times[i] + 'T12:00:00Z');
+        const start = new Date(Date.UTC(dt.getUTCFullYear(), 0, 0));
+        const doy = Math.floor((dt - start) / 86400000);
+        const climDp = 16.5 + 4.5 * Math.cos((2 * Math.PI * (doy - 15)) / 365);
+        const climSd = 9.0 + 2.5 * Math.cos((2 * Math.PI * (doy - 15)) / 365);
+        const vals = [];
+        for (const suf of suffixes) {
+          const pa = azD[`pressure_msl_mean${suf}`]?.[i];
+          const pi = icD[`pressure_msl_mean${suf}`]?.[i];
+          if (pa != null && pi != null) vals.push((pa - pi - climDp) / climSd);
+        }
+        if (vals.length) {
+          out[times[i]] = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100;
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  function wPercentile(arr, p) {
+    const valid = arr.filter(([v, w]) => v != null && w > 0).sort((a, b) => a[0] - b[0]);
+    if (!valid.length) return null;
+    const tot = valid.reduce((s, x) => s + x[1], 0);
+    const target = (p / 100) * tot;
+    let acc = 0;
+    for (const [v, w] of valid) {
+      acc += w;
+      if (acc >= target) return v;
+    }
+    return valid[valid.length - 1][0];
+  }
+
+  function classify(m, climTmean) {
+    const mslp = m.mslp ?? 1015;
+    const anom = m.tmean - climTmean;
+    const isSW = m.wdir != null && m.wdir >= 110 && m.wdir <= 275;
+    if (m.prec >= 2.0 || (mslp <= 1011.0 && (m.prec >= 0.5 || isSW))) return 'atlantic_wet';
+    const isNE = m.wdir != null && (m.wdir >= 335 || m.wdir <= 85);
+    if (anom <= -2.0 && m.prec < 2.0) return 'cold_ne';
+    if (isNE && anom <= -0.6 && (m.wspd == null || m.wspd >= 16) && m.prec < 1.5) return 'cold_ne';
+    if ((mslp >= 1018.5 && m.prec < 1.2) || (mslp >= 1021.5 && m.prec < 2.0)) return 'high_pressure';
+    return 'variable';
+  }
+
+  function windSector(deg, spd) {
+    if (spd != null && spd < 8.0) return 'Brezza / Calma';
+    if (deg == null) return 'Variabile';
+    const d = ((deg % 360) + 360) % 360;
+    if (d >= 337.5 || d < 22.5) return 'Tramontana (N)';
+    if (d < 67.5) return 'Grecale (NE)';
+    if (d < 112.5) return 'Levante (E)';
+    if (d < 157.5) return 'Scirocco (SE)';
+    if (d < 202.5) return 'Ostro (S)';
+    if (d < 247.5) return 'Libeccio (SO)';
+    if (d < 292.5) return 'Ponente (O)';
+    return 'Maestrale (NO)';
+  }
+
+  function formatWind(sec, spd) {
+    if (sec === 'Brezza / Calma' || spd == null) return 'Brezza / Debole';
+    const inten = spd < 15 ? 'debole' : spd < 26 ? 'moderato' : 'teso';
+    return `${sec} ${inten}`;
+  }
+
+  function seaHint(sec, spd) {
+    if (spd == null || spd < 13) return 'Mare calmo / poco mosso';
+    if (/Libeccio|Ponente|Ostro|Scirocco/.test(sec)) return spd >= 28 ? 'Mare mosso / molto mosso' : 'Mare poco mosso / mosso';
+    if (/Maestrale/.test(sec)) return 'Mare mosso al largo';
+    if (/Grecale|Tramontana|Levante/.test(sec)) return 'Mare calmo sottocosta';
+    return 'Mare poco mosso';
+  }
+
+  function fmtRange(s, e) {
+    const [, m1, d1] = s.split('-').map(Number);
+    const [, m2, d2] = e.split('-').map(Number);
+    return m1 === m2 ? `${d1}–${d2} ${MONTHS_IT[m1]}` : `${d1} ${MONTHS_IT[m1]}–${d2} ${MONTHS_IT[m2]}`;
+  }
+
+  function segmentPhases(rows, K = 5, minL = 4, maxL = 8) {
+    const n = rows.length;
+    const feats = rows.map((r) => [
+      r.regimes.high_pressure / 100,
+      r.regimes.atlantic_wet / 100,
+      r.regimes.cold_ne / 100,
+      Math.max(-1, Math.min(1, r.anom_tmean / 5)) * 0.7,
+      (r.rain_prob_1mm / 100) * 0.6,
+    ]);
+    const cost = (i, j) => {
+      const len = j - i + 1;
+      const means = feats[0].map((_, d) => {
+        let s = 0;
+        for (let t = i; t <= j; t++) s += feats[t][d];
+        return s / len;
+      });
+      let v = 0;
+      for (let t = i; t <= j; t++) {
+        for (let d = 0; d < means.length; d++) {
+          const diff = feats[t][d] - means[d];
+          v += diff * diff;
+        }
+      }
+      return v + 0.015 * Math.pow(len - 6, 2);
+    };
+    const INF = 1e9;
+    const dp = Array.from({ length: K + 1 }, () => Array(n + 1).fill(INF));
+    const par = Array.from({ length: K + 1 }, () => Array(n + 1).fill(-1));
+    dp[0][0] = 0;
+    for (let k = 1; k <= K; k++) {
+      for (let end = 1; end <= n; end++) {
+        for (let start = Math.max(0, end - maxL); start <= Math.max(0, end - minL); start++) {
+          if (dp[k - 1][start] >= INF) continue;
+          const c = dp[k - 1][start] + cost(start, end - 1);
+          if (c < dp[k][end]) {
+            dp[k][end] = c;
+            par[k][end] = start;
+          }
+        }
+      }
+    }
+    const segs = [];
+    let cur = n;
+    for (let k = K; k >= 1; k--) {
+      const prev = par[k][cur];
+      if (prev === -1) {
+        const step = Math.floor(n / K);
+        return Array.from({ length: K }, (_, i) => [i * step, i === K - 1 ? n - 1 : (i + 1) * step - 1]);
+      }
+      segs.push([prev, cur - 1]);
+      cur = prev;
+    }
+    return segs.reverse();
+  }
+
+  function phaseNote(dom, anom, rain, wind, lead) {
+    const tp = anom >= 1.2 ? 'temperature sopra media' : anom <= -1.2 ? 'temperature sotto media' : 'temperature in linea con il periodo';
+    if (dom === 'high_pressure') return rain <= 20 ? `Stabilità anticiclonica con tempo asciutto e ${tp}.` : `Campo barico alto con schiarite prevalenti e ${tp}.`;
+    if (dom === 'atlantic_wet') return `Passaggi perturbati tirrenici con piogge probabili e ${tp}.`;
+    if (dom === 'cold_ne') return `Afflusso più fresco da NE (${wind.split(' ')[0]}), aria limpida e ${tp}.`;
+    return lead >= 18 ? `Scenario aperto senza segnale netto; ${tp}.` : `Fase di transizione con schiarite e veloci impulsi; ${tp}.`;
+  }
+
+  window.fetchLiveOutlook = async function () {
+    const [climRes, naoRes, ...modelRes] = await Promise.allSettled([
+      getJson('data/climatology.json'),
+      fetchNao(),
+      ...MODELS.map(fetchModel),
+    ]);
+
+    const climDays = climRes.status === 'fulfilled' ? climRes.value.days : {};
+    const naoMap = naoRes.status === 'fulfilled' ? naoRes.value : {};
+    const loaded = modelRes.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+    if (!loaded.length) throw new Error('Nessun modello raggiungibile');
+
+    const gefs = loaded.find((m) => m.id === 'gfs_seamless') || loaded[0];
+    const allDates = Object.keys(gefs.days).sort().slice(0, 30);
+
+    const daily = allDates.map((dStr, idx) => {
+      const [, mo, da] = dStr.split('-').map(Number);
+      const mmdd = dStr.slice(5);
+      const clim = climDays[mmdd] || { tmax: 14, tmin: 8, tmean: 11 };
+
+      const avail = loaded.filter((m) => m.days[dStr]?.length);
+      const totW = avail.reduce((s, m) => s + m.weight, 0);
+      const vwTmax = [], vwTmin = [], vwTmean = [], vwMslp = [], vwWspd = [];
+      const regW = { high_pressure: 0, atlantic_wet: 0, cold_ne: 0, variable: 0 };
+      const windCounts = {};
+      let rain1 = 0, rain10 = 0, membersCount = 0;
+
+      for (const m of avail) {
+        const list = m.days[dStr];
+        membersCount += list.length;
+        const wEach = (m.weight / totW) / list.length;
+        for (const mem of list) {
+          vwTmax.push([mem.tmax, wEach]);
+          vwTmin.push([mem.tmin, wEach]);
+          vwTmean.push([mem.tmean, wEach]);
+          if (mem.mslp != null) vwMslp.push([mem.mslp, wEach]);
+          if (mem.wspd != null) {
+            vwWspd.push([mem.wspd, wEach]);
+            const sec = windSector(mem.wdir, mem.wspd);
+            windCounts[sec] = (windCounts[sec] || 0) + wEach;
+          }
+          regW[classify(mem, clim.tmean)] += wEach;
+          if (mem.prec >= 1.0) rain1 += wEach;
+          if (mem.prec >= 10.0) rain10 += wEach;
+        }
+      }
+
+      const tmaxP10 = wPercentile(vwTmax, 10);
+      const tmaxP50 = wPercentile(vwTmax, 50);
+      const tmaxP90 = wPercentile(vwTmax, 90);
+      const tminP10 = wPercentile(vwTmin, 10);
+      const tminP50 = wPercentile(vwTmin, 50);
+      const tminP90 = wPercentile(vwTmin, 90);
+      const tmeanP50 = wPercentile(vwTmean, 50);
+      const mslpP25 = wPercentile(vwMslp, 25) ?? 1015;
+      const mslpP50 = wPercentile(vwMslp, 50) ?? 1015;
+      const mslpP75 = wPercentile(vwMslp, 75) ?? 1015;
+      const wspdP50 = wPercentile(vwWspd, 50);
+
+      const regPct = {};
+      for (const k of Object.keys(regW)) regPct[k] = Math.round(regW[k] * 100);
+      const diff = 100 - Object.values(regPct).reduce((a, b) => a + b, 0);
+      if (diff !== 0) {
+        const mk = Object.keys(regPct).sort((a, b) => regPct[b] - regPct[a])[0];
+        regPct[mk] += diff;
+      }
+
+      const spread = (tmaxP90 ?? 15) - (tmaxP10 ?? 10);
+      const iqr = Math.max(0, mslpP75 - mslpP25);
+      const cons = Math.max(...Object.values(regPct)) / 100;
+      const decay = Math.max(0.32, 1 - 0.022 * idx);
+      const conf = Math.round(Math.max(18, Math.min(96,
+        100 * decay * Math.max(0.45, 1 - Math.max(0, spread - 2) * 0.055) * Math.max(0.55, 1 - Math.max(0, iqr - 3) * 0.03) * (0.72 + 0.28 * cons)
+      )));
+
+      const domWind = Object.entries(windCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Variabile';
+
+      return {
+        date: dStr,
+        day_index: idx + 1,
+        label: `${da} ${MONTHS_IT[mo]}`,
+        models_count: avail.length,
+        members_count: membersCount,
+        tmax_p10: +tmaxP10.toFixed(1),
+        tmax_p50: +tmaxP50.toFixed(1),
+        tmax_p90: +tmaxP90.toFixed(1),
+        tmin_p10: +tminP10.toFixed(1),
+        tmin_p50: +tminP50.toFixed(1),
+        tmin_p90: +tminP90.toFixed(1),
+        tmean_p50: +tmeanP50.toFixed(1),
+        clim_tmax: clim.tmax,
+        clim_tmin: clim.tmin,
+        clim_tmean: clim.tmean,
+        anom_tmean: +(tmeanP50 - clim.tmean).toFixed(1),
+        mslp_p50: +mslpP50.toFixed(1),
+        rain_prob_1mm: Math.round(rain1 * 100),
+        rain_prob_10mm: Math.round(rain10 * 100),
+        wind_sector: domWind,
+        wind_max_p50: wspdP50 != null ? +wspdP50.toFixed(1) : null,
+        regimes: regPct,
+        confidence: conf,
+        nao: naoMap[dStr] ?? null,
+      };
+    });
+
+    const segs = segmentPhases(daily, 5, 4, 8);
+    const phases = segs.map(([sI, eI], idx) => {
+      const ch = daily.slice(sI, eI + 1);
+      const n = ch.length;
+      const regAvg = {};
+      for (const k of Object.keys(REGIME_SHORT)) {
+        regAvg[k] = Math.round(ch.reduce((s, d) => s + d.regimes[k], 0) / n);
+      }
+      const diff = 100 - Object.values(regAvg).reduce((a, b) => a + b, 0);
+      const sorted = Object.entries(regAvg).sort((a, b) => b[1] - a[1]);
+      if (diff !== 0) {
+        regAvg[sorted[0][0]] += diff;
+        sorted[0][1] += diff;
+      }
+      const [domKey, domProb] = sorted[0];
+      const tmin = Math.round(ch.reduce((s, d) => s + d.tmin_p50, 0) / n);
+      const tmax = Math.round(ch.reduce((s, d) => s + d.tmax_p50, 0) / n);
+      const anom = +(ch.reduce((s, d) => s + d.anom_tmean, 0) / n).toFixed(1);
+      const rainAvg = Math.round(ch.reduce((s, d) => s + d.rain_prob_1mm, 0) / n);
+      const mslpAvg = +(ch.reduce((s, d) => s + d.mslp_p50, 0) / n).toFixed(1);
+      const confAvg = Math.round(ch.reduce((s, d) => s + d.confidence, 0) / n);
+      const confLabel = confAvg >= 62 ? 'Alta' : confAvg >= 38 ? 'Media' : 'Tendenza';
+
+      const wFreq = {};
+      ch.forEach((d) => { wFreq[d.wind_sector] = (wFreq[d.wind_sector] || 0) + 1; });
+      const rawWind = Object.entries(wFreq).sort((a, b) => b[1] - a[1])[0][0];
+      const wspds = ch.map((d) => d.wind_max_p50).filter((v) => v != null);
+      const wAvg = wspds.length ? wspds.reduce((a, b) => a + b, 0) / wspds.length : null;
+      const windFmt = formatWind(rawWind, wAvg);
+
+      return {
+        id: idx + 1,
+        start_index: sI,
+        end_index: eI,
+        days_count: n,
+        label: fmtRange(ch[0].date, ch[n - 1].date),
+        dominant_regime: domKey,
+        dominant_short: REGIME_SHORT[domKey],
+        dominant_prob: domProb,
+        regime_probs: regAvg,
+        tmin,
+        tmax,
+        anom_tmean: anom,
+        rain_prob_avg: rainAvg,
+        mslp_avg: mslpAvg,
+        wind_dominant: windFmt,
+        sea_hint: seaHint(rawWind, wAvg),
+        confidence_label: confLabel,
+        source_scope: eI < 15 ? 'Multi-Modello (4)' : sI < 15 ? 'Misto → GEFS' : 'GEFS 31m',
+        summary: phaseNote(domKey, anom, rainAvg, windFmt, sI + 1),
+      };
+    });
+
+    const first15 = allDates.slice(0, 15);
+    const modelComp = loaded.map((m) => {
+      const tmaxs = [], tmins = [], precs = [], mslps = [];
+      for (const d of first15) {
+        const list = m.days[d];
+        if (!list?.length) continue;
+        tmaxs.push([...list.map((x) => x.tmax)].sort((a, b) => a - b)[Math.floor(list.length / 2)]);
+        tmins.push([...list.map((x) => x.tmin)].sort((a, b) => a - b)[Math.floor(list.length / 2)]);
+        precs.push(list.reduce((s, x) => s + x.prec, 0) / list.length);
+        const mp = list.map((x) => x.mslp).filter((v) => v != null);
+        if (mp.length) mslps.push(mp.reduce((a, b) => a + b, 0) / mp.length);
+      }
+      return {
+        short: m.short,
+        members: m.memberCount,
+        tmax_15d: +(tmaxs.reduce((a, b) => a + b, 0) / tmaxs.length).toFixed(1),
+        tmin_15d: +(tmins.reduce((a, b) => a + b, 0) / tmins.length).toFixed(1),
+        prec_15d_sum: +precs.reduce((a, b) => a + b, 0).toFixed(1),
+        mslp_15d: mslps.length ? +(mslps.reduce((a, b) => a + b, 0) / mslps.length).toFixed(1) : null,
+      };
+    });
+
+    const tSp = Math.max(...modelComp.map((x) => x.tmax_15d)) - Math.min(...modelComp.map((x) => x.tmax_15d));
+    const pSp = Math.max(...modelComp.map((x) => x.prec_15d_sum)) - Math.min(...modelComp.map((x) => x.prec_15d_sum));
+    const agrLabel = tSp <= 1.2 && pSp <= 25 ? 'Alto' : tSp <= 2.4 && pSp <= 50 ? 'Discreto' : 'Divergente';
+
+    const n12 = daily.slice(0, 15).map((d) => d.nao).filter((v) => v != null);
+    const n34 = daily.slice(15).map((d) => d.nao).filter((v) => v != null);
+
+    return {
+      meta: {
+        generated_at_utc: new Date().toISOString(),
+        is_live: true,
+        total_members_15d: loaded.reduce((s, m) => s + m.memberCount, 0),
+        models_active: loaded.map((m) => m.name),
+      },
+      phases,
+      daily,
+      model_comparison: modelComp,
+      model_agreement: { label: agrLabel },
+      nao: {
+        days_1_15: n12.length ? +(n12.reduce((a, b) => a + b, 0) / n12.length).toFixed(2) : null,
+        days_16_30: n34.length ? +(n34.reduce((a, b) => a + b, 0) / n34.length).toFixed(2) : null,
+      },
+    };
+  };
+})();
