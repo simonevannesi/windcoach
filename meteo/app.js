@@ -4,6 +4,7 @@
   const DATA_URL = 'data/outlook.json';
   const tooltipEl = document.getElementById('tooltip');
   let cachedData = null;
+  let tempMode = '2m'; // '2m' | '850'
 
   const REGIME_ICON = {
     high_pressure: '☀️',
@@ -45,23 +46,22 @@
   function shortWind(w) {
     if (!w) return 'Brezza';
     if (w.startsWith('Brezza')) return 'Brezza';
-    return w.split(' ')[0]; // es. "Grecale", "Libeccio", "Levante"
+    return w.split(' ')[0];
   }
 
   function shortDateLabel(label) {
-    // "2–9 Dic" -> "2–9" on narrow timeline
     return label.split(' ')[0];
   }
 
   function badgeClass(label) {
     const l = (label || '').toLowerCase();
-    if (l === 'alta' || l === 'alto') return 'badge-alta';
-    if (l === 'media' || l === 'discreto') return 'badge-media';
+    if (l === 'alta' || l === 'alto' || l === 'concordi') return 'badge-alta';
+    if (l === 'media' || l === 'discreto' || l === 'parziale') return 'badge-media';
     return 'badge-tendenza';
   }
 
   function showTooltip(evt, html) {
-    if (isMobile()) return; // Evita tooltip invasivi al tap su iPhone
+    if (isMobile()) return;
     tooltipEl.innerHTML = html;
     tooltipEl.hidden = false;
     const pad = 12;
@@ -84,7 +84,6 @@
     const prefix = m.is_live ? 'Live · ' : 'Agg. ';
     document.getElementById('meta-line').textContent = `${prefix}${fmtDateShort(m.generated_at_utc)}`;
     document.getElementById('members-badge').textContent = `${m.total_members_15d} membri`;
-    // Su desktop tieni aperto il pannello tecnico, su iPhone chiuso per pulizia
     const details = document.getElementById('tech-details');
     if (window.innerWidth >= 768) details.setAttribute('open', '');
   }
@@ -128,6 +127,8 @@
 
       const rp = p.regime_probs;
       const icon = REGIME_ICON[p.dominant_regime] || '⛅';
+      const q850 = p.t850_avg != null ? `850hPa: ${p.t850_avg > 0 ? '+' : ''}${p.t850_avg}°` : '';
+      const snowTxt = p.snow_level_m != null ? ` · Neve Apuane ~${p.snow_level_m}m` : '';
 
       card.innerHTML = `
         <div class="phase-top">
@@ -164,6 +165,7 @@
 
         <div class="phase-extra">
           <div>${p.summary}</div>
+          ${q850 ? `<div style="margin-top:4px;font-family:'JetBrains Mono',monospace;font-size:11px;color:#475569">${q850}${snowTxt}</div>` : ''}
           <div class="phase-extra-meta">
             <span>${p.sea_hint}</span>
             <span>${p.source_scope}</span>
@@ -171,36 +173,126 @@
         </div>
       `;
 
-      card.addEventListener('click', () => {
-        card.classList.toggle('open');
-      });
-
+      card.addEventListener('click', () => card.classList.toggle('open'));
       grid.appendChild(card);
     });
   }
 
   /* =========================================================
-     SVG CHART 1: TEMPERATURE PLUME (Responsive iPhone + Desktop)
+     SVG CHART 1: TEMPERATURE 2m OR 850 hPa (~1500m)
      ========================================================= */
   function renderTempChart(data) {
     const container = document.getElementById('temp-chart');
+    const titleEl = document.getElementById('temp-chart-title');
+    const legendEl = document.getElementById('temp-legend');
     const daily = data.daily;
     const n = daily.length;
     const mob = isMobile();
 
     const W = mob ? 420 : 920;
     const H = mob ? 195 : 240;
-    const fs = mob ? 11 : 11;
+    const fs = 11;
     const pad = { top: 18, right: 10, bottom: 26, left: 34 };
     const cw = W - pad.left - pad.right;
     const ch = H - pad.top - pad.bottom;
+
+    const x = (i) => pad.left + (i / (n - 1)) * cw;
+    const x15 = x(14.5).toFixed(1);
+    const splitLine = `
+      <line x1="${x15}" y1="${pad.top}" x2="${x15}" y2="${pad.top + ch}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>
+      <text x="${Number(x15) - 5}" y="${pad.top + 10}" text-anchor="end" font-size="9.5" fill="#64748b" font-weight="600">← 4 modelli</text>
+      <text x="${Number(x15) + 5}" y="${pad.top + 10}" text-anchor="start" font-size="9.5" fill="#64748b" font-weight="600">${tempMode === '850' ? 'GEFS →' : 'GEFS+SEAS5 →'}</text>
+    `;
+
+    const xStep = mob ? 6 : 3;
+    let xTicks = '';
+    for (let i = 0; i < n; i += xStep) {
+      xTicks += `<text x="${x(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="${fs - 0.5}" fill="#64748b" font-family="JetBrains Mono, monospace">${daily[i].label}</text>`;
+    }
+
+    const colW = cw / (n - 1);
+    let hoverRects = '';
+    daily.forEach((d, i) => {
+      hoverRects += `<rect class="hover-col" data-idx="${i}" x="${(x(i) - colW / 2).toFixed(1)}" y="${pad.top}" width="${colW.toFixed(1)}" height="${ch}" fill="transparent"/>`;
+    });
+
+    if (tempMode === '850') {
+      titleEl.textContent = 'Quota 850 hPa (~1500m)';
+      legendEl.innerHTML = `
+        <span><i class="sw sw-t850"></i>T850 (banda 10–90%)</span>
+        <span><i class="sw sw-zero"></i>0°C</span>
+      `;
+
+      const vals = [];
+      daily.forEach((d) => {
+        if (d.t850_p90 != null) vals.push(d.t850_p90);
+        if (d.t850_p10 != null) vals.push(d.t850_p10);
+      });
+      vals.push(0);
+      const minY = Math.floor(Math.min(...vals) - 2);
+      const maxY = Math.ceil(Math.max(...vals) + 2);
+      const y = (v) => pad.top + ((maxY - v) / (maxY - minY)) * ch;
+
+      const stepY = maxY - minY > 18 ? 5 : 3;
+      let yTicks = '';
+      for (let t = Math.ceil(minY / stepY) * stepY; t <= maxY; t += stepY) {
+        const yy = y(t).toFixed(1);
+        yTicks += `<line x1="${pad.left}" y1="${yy}" x2="${W - pad.right}" y2="${yy}" stroke="#e2e8f0" stroke-width="1"/>`;
+        yTicks += `<text x="${pad.left - 6}" y="${Number(yy) + 4}" text-anchor="end" font-size="${fs}" fill="#64748b" font-family="JetBrains Mono, monospace">${t}°</text>`;
+      }
+
+      const y0 = y(0).toFixed(1);
+      const zeroLine = `<line x1="${pad.left}" y1="${y0}" x2="${W - pad.right}" y2="${y0}" stroke="#0891b2" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+
+      let area = `M ${x(0).toFixed(1)} ${y(daily[0].t850_p90 ?? 0).toFixed(1)}`;
+      for (let i = 1; i < n; i++) area += ` L ${x(i).toFixed(1)} ${y(daily[i].t850_p90 ?? 0).toFixed(1)}`;
+      for (let i = n - 1; i >= 0; i--) area += ` L ${x(i).toFixed(1)} ${y(daily[i].t850_p10 ?? 0).toFixed(1)}`;
+      area += ' Z';
+
+      const line = daily
+        .map((d, i) => `${i === 0 ? 'M' : 'L'} ${x(i).toFixed(1)} ${y(d.t850_p50 ?? 0).toFixed(1)}`)
+        .join(' ');
+
+      container.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+          ${yTicks}
+          ${zeroLine}
+          ${splitLine}
+          <path d="${area}" fill="rgba(124, 58, 237, 0.16)"/>
+          <path d="${line}" fill="none" stroke="#7c3aed" stroke-width="2.3" stroke-linejoin="round"/>
+          ${xTicks}
+          ${hoverRects}
+        </svg>
+      `;
+
+      container.querySelectorAll('.hover-col').forEach((el) => {
+        el.addEventListener('mousemove', (evt) => {
+          const d = daily[Number(el.dataset.idx)];
+          const snow = d.snow_level_m != null ? `<div class="tt-row"><span>Neve Apuane:</span><span>~${d.snow_level_m} m</span></div>` : '';
+          showTooltip(evt, `
+            <strong>${d.label} · 850 hPa</strong>
+            <div class="tt-row"><span>T850 (p50):</span><span>${d.t850_p50 > 0 ? '+' : ''}${d.t850_p50}°C</span></div>
+            <div class="tt-row"><span>Fascia 10–90%:</span><span>${d.t850_p10}° / ${d.t850_p90}°</span></div>
+            ${snow}
+          `);
+        });
+        el.addEventListener('mouseleave', hideTooltip);
+      });
+      return;
+    }
+
+    // Mode '2m'
+    titleEl.textContent = 'Temperature 2m';
+    legendEl.innerHTML = `
+      <span><i class="sw sw-tmax"></i>Max</span>
+      <span><i class="sw sw-tmin"></i>Min</span>
+      <span><i class="sw sw-clim"></i>Media</span>
+    `;
 
     const allTemps = [];
     daily.forEach((d) => allTemps.push(d.tmax_p90, d.tmin_p10, d.clim_tmax, d.clim_tmin));
     const minY = Math.floor(Math.min(...allTemps) - 2);
     const maxY = Math.ceil(Math.max(...allTemps) + 2);
-
-    const x = (i) => pad.left + (i / (n - 1)) * cw;
     const y = (v) => pad.top + ((maxY - v) / (maxY - minY)) * ch;
 
     const areaPath = (u, l) => {
@@ -220,25 +312,6 @@
       yTicks += `<line x1="${pad.left}" y1="${yy}" x2="${W - pad.right}" y2="${yy}" stroke="#e2e8f0" stroke-width="1"/>`;
       yTicks += `<text x="${pad.left - 6}" y="${Number(yy) + 4}" text-anchor="end" font-size="${fs}" fill="#64748b" font-family="JetBrains Mono, monospace">${t}°</text>`;
     }
-
-    const x15 = x(14.5).toFixed(1);
-    const splitLine = `
-      <line x1="${x15}" y1="${pad.top}" x2="${x15}" y2="${pad.top + ch}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>
-      <text x="${Number(x15) - 5}" y="${pad.top + 10}" text-anchor="end" font-size="9.5" fill="#64748b" font-weight="600">← 4 modelli</text>
-      <text x="${Number(x15) + 5}" y="${pad.top + 10}" text-anchor="start" font-size="9.5" fill="#64748b" font-weight="600">Solo tendenza →</text>
-    `;
-
-    const xStep = mob ? 6 : 3;
-    let xTicks = '';
-    for (let i = 0; i < n; i += xStep) {
-      xTicks += `<text x="${x(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="${fs - 0.5}" fill="#64748b" font-family="JetBrains Mono, monospace">${daily[i].label}</text>`;
-    }
-
-    const colW = cw / (n - 1);
-    let hoverRects = '';
-    daily.forEach((d, i) => {
-      hoverRects += `<rect class="hover-col" data-idx="${i}" x="${(x(i) - colW / 2).toFixed(1)}" y="${pad.top}" width="${colW.toFixed(1)}" height="${ch}" fill="transparent"/>`;
-    });
 
     container.innerHTML = `
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
@@ -280,7 +353,7 @@
 
     const W = mob ? 420 : 920;
     const H = mob ? 175 : 210;
-    const fs = mob ? 10.5 : 10.5;
+    const fs = 10.5;
     const pad = { top: 14, right: 38, bottom: 26, left: 34 };
     const cw = W - pad.left - pad.right;
     const ch = H - pad.top - pad.bottom;
@@ -357,8 +430,8 @@
         showTooltip(evt, `
           <strong>${d.label}</strong>
           <div class="tt-row"><span>Pioggia ≥1mm:</span><span>${d.rain_prob_1mm}%</span></div>
+          <div class="tt-row"><span>Forte ≥10mm:</span><span>${d.rain_prob_10mm}%</span></div>
           <div class="tt-row"><span>Pressione:</span><span>${d.mslp_p50} hPa</span></div>
-          <div class="tt-row"><span>Vento:</span><span>${shortWind(d.wind_sector)}</span></div>
         `);
       });
       el.addEventListener('mouseleave', hideTooltip);
@@ -383,6 +456,32 @@
       `;
       tbody.appendChild(tr);
     });
+
+    // Settimane 3-4: GEFS vs ECMWF SEAS5
+    const ext = data.extended_comparison;
+    if (ext) {
+      const eb = document.getElementById('ext-agreement-badge');
+      eb.textContent = ext.agreement;
+      eb.className = `badge ${badgeClass(ext.agreement)}`;
+      const extBody = document.querySelector('#ext-models-table tbody');
+      extBody.innerHTML = '';
+      (ext.models || []).forEach((m) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${m.name}</strong> <span style="color:#64748b;font-size:11px">(${m.members}m)</span></td>
+          <td class="num">${m.tmin_16_30}°/${m.tmax_16_30}°</td>
+          <td class="num"><span class="${anomClass(m.anom_16_30)}">${fmtAnom(m.anom_16_30)}</span></td>
+          <td class="num">${m.rain_prob_16_30}%</td>
+        `;
+        extBody.appendChild(tr);
+      });
+    }
+
+    const bias = data.meta?.gefs_bias_correction;
+    const biasEl = document.getElementById('bias-hint');
+    if (bias && biasEl) {
+      biasEl.textContent = `Correzione costa GEFS (gg 16–30): Max ${bias.tmax >= 0 ? '+' : ''}${bias.tmax}° · Min ${bias.tmin >= 0 ? '+' : ''}${bias.tmin}°`;
+    }
 
     const nao = data.nao;
     const naoWord = (v) => (v == null ? '—' : v >= 0.4 ? 'Chiusa' : v <= -0.4 ? 'Aperta' : 'Neutra');
@@ -446,6 +545,18 @@
     renderAll(data);
   }
 
+  function setupTempToggle() {
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mode;
+        if (mode === tempMode) return;
+        tempMode = mode;
+        document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+        if (cachedData) renderTempChart(cachedData);
+      });
+    });
+  }
+
   function setupRefreshButton() {
     const btn = document.getElementById('refresh-btn');
     if (!btn || typeof window.fetchLiveOutlook !== 'function') return;
@@ -467,6 +578,7 @@
   }
 
   async function init() {
+    setupTempToggle();
     setupRefreshButton();
     try {
       const res = await fetch(`${DATA_URL}?t=${Date.now()}`);

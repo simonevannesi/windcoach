@@ -55,8 +55,14 @@
     <section class="section">
       <div class="chart-card">
         <div class="chart-header">
-          <h2>Temperature 2m</h2>
-          <div class="chart-legend">
+          <div class="chart-title-row">
+            <h2 id="temp-chart-title">Temperature 2m</h2>
+            <div class="seg-toggle" role="tablist" aria-label="Quota temperatura">
+              <button type="button" class="seg-btn active" data-mode="2m">2m Suolo</button>
+              <button type="button" class="seg-btn" data-mode="850">850 hPa</button>
+            </div>
+          </div>
+          <div class="chart-legend" id="temp-legend">
             <span><i class="sw sw-tmax"></i>Max</span>
             <span><i class="sw sw-tmin"></i>Min</span>
             <span><i class="sw sw-clim"></i>Media</span>
@@ -69,7 +75,8 @@
         <div class="chart-header">
           <h2>Pioggia &amp; Pressione</h2>
           <div class="chart-legend">
-            <span><i class="sw sw-rain1"></i>Pioggia %</span>
+            <span><i class="sw sw-rain1"></i>≥1mm</span>
+            <span><i class="sw sw-rain10"></i>≥10mm</span>
             <span><i class="sw sw-mslp"></i>hPa</span>
           </div>
         </div>
@@ -101,6 +108,25 @@
               <tbody></tbody>
             </table>
           </div>
+
+          <div class="tech-card-head ext-head">
+            <h3>Settimane 3–4 (gg 16–30)</h3>
+            <span class="badge" id="ext-agreement-badge">—</span>
+          </div>
+          <div class="table-wrap">
+            <table class="models-table" id="ext-models-table">
+              <thead>
+                <tr>
+                  <th>Modello</th>
+                  <th class="num">Min/Max</th>
+                  <th class="num">Scarto</th>
+                  <th class="num">Pioggia</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="nao-hint" id="bias-hint"></div>
         </div>
 
         <div class="tech-card">
@@ -115,7 +141,7 @@
     </details>
 
     <footer class="footer">
-      Open-Meteo Ensemble (ECMWF · AIFS · GEFS · GEM) · Auto-update lunedì 07:00
+      Open-Meteo Ensemble (ECMWF · AIFS · GEFS · GEM · SEAS5) · Auto-update lunedì 07:00
     </footer>
   </div>
 
