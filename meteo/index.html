@@ -2,110 +2,88 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Outlook 30 Giorni · Versilia / Massa</title>
-  <meta name="description" content="Dashboard meteorologica probabilistica a 30 giorni per la Costa Nord Toscana (Versilia, Viareggio, Massa). Dati ensemble multi-modello ECMWF, AIFS, GEFS, GEM." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Meteo Versilia · 30gg</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#f4f6f9" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="page">
-    <!-- HEADER -->
+    <!-- COMPACT HEADER -->
     <header class="topbar">
-      <div class="topbar-title">
-        <div class="eyebrow">OUTLOOK SUB-STAGIONALE · 30 GIORNI</div>
-        <h1>Costa Nord Toscana <span class="loc-sub">Versilia · Viareggio · Massa</span></h1>
+      <div>
+        <h1>Versilia · 30 Giorni</h1>
+        <div class="subline" id="meta-line">Caricamento…</div>
       </div>
-      <div class="topbar-meta" id="meta-pills">
-        <span class="meta-pill">Caricamento dati ensemble…</span>
-      </div>
+      <div class="header-badge" id="members-badge">—</div>
     </header>
 
-    <!-- EXECUTIVE SUMMARY & TIMELINE -->
-    <section class="brief-card" aria-label="Sintesi 30 giorni">
-      <div class="brief-head">
-        <span class="brief-tag">QUADRO SINOTTICO</span>
-        <span class="brief-coord" id="coord-label">43.87°N · 10.24°E · Media climatica 1991–2020</span>
-      </div>
-      <p class="brief-text" id="executive-summary">Elaborazione in corso…</p>
-      <div class="timeline-wrap">
-        <div class="timeline-bar" id="timeline-bar" role="list"></div>
-        <div class="timeline-legend">
-          <span class="tl-item"><i class="dot dot-high"></i>Alta Pressione</span>
-          <span class="tl-item"><i class="dot dot-wet"></i>Atlantico / Piogge</span>
-          <span class="tl-item"><i class="dot dot-cold"></i>Grecale / Fresco</span>
-          <span class="tl-item"><i class="dot dot-var"></i>Variabile</span>
-          <span class="tl-split">┃ Giorno 15: Multi-Modello → GEFS 31m</span>
-        </div>
+    <!-- 30-DAY TIMELINE -->
+    <section class="timeline-card" aria-label="Fasi 30 giorni">
+      <div class="timeline-bar" id="timeline-bar" role="list"></div>
+      <div class="timeline-legend">
+        <span><i class="dot dot-high"></i>Alta Press.</span>
+        <span><i class="dot dot-wet"></i>Piogge</span>
+        <span><i class="dot dot-cold"></i>Fresco NE</span>
+        <span><i class="dot dot-var"></i>Variabile</span>
       </div>
     </section>
 
-    <!-- SYNOPTIC PHASES -->
+    <!-- PHASE CARDS (HERO) -->
     <section class="section">
-      <div class="section-head">
-        <h2>Fasi in arrivo</h2>
-        <span class="section-sub">Raggruppamento automatico per regime atmosferico prevalente</span>
-      </div>
       <div class="phases-grid" id="phases-grid"></div>
     </section>
 
     <!-- CHARTS -->
     <section class="section">
-      <div class="section-head">
-        <h2>Andamento Ensemble (30 giorni)</h2>
-        <span class="section-sub">Banda 10°–90° percentile (incertezza) · Linea continua = mediana · Tratteggiata = media 1991–2020</span>
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>Temperature 2m</h2>
+          <div class="chart-legend">
+            <span><i class="sw sw-tmax"></i>Max</span>
+            <span><i class="sw sw-tmin"></i>Min</span>
+            <span><i class="sw sw-clim"></i>Media</span>
+          </div>
+        </div>
+        <div class="chart-container" id="temp-chart"></div>
       </div>
-      <div class="charts-stack">
-        <div class="chart-card">
-          <div class="chart-header">
-            <h3>Temperature 2m (Max &amp; Min) vs Climatologia</h3>
-            <div class="chart-legend">
-              <span><i class="sw sw-tmax"></i>Max (p50 + banda)</span>
-              <span><i class="sw sw-tmin"></i>Min (p50 + banda)</span>
-              <span><i class="sw sw-clim"></i>Media 1991–2020</span>
-            </div>
-          </div>
-          <div class="chart-container" id="temp-chart"></div>
-        </div>
 
-        <div class="chart-card">
-          <div class="chart-header">
-            <h3>Probabilità Pioggia &amp; Pressione al Suolo (MSLP)</h3>
-            <div class="chart-legend">
-              <span><i class="sw sw-rain1"></i>Pioggia ≥1 mm (%)</span>
-              <span><i class="sw sw-rain10"></i>Intensa ≥10 mm (%)</span>
-              <span><i class="sw sw-mslp"></i>Pressione (hPa)</span>
-            </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>Pioggia &amp; Pressione</h2>
+          <div class="chart-legend">
+            <span><i class="sw sw-rain1"></i>Pioggia %</span>
+            <span><i class="sw sw-mslp"></i>hPa</span>
           </div>
-          <div class="chart-container" id="rain-chart"></div>
         </div>
+        <div class="chart-container" id="rain-chart"></div>
       </div>
     </section>
 
-    <!-- METEOROLOGIST TECHNICAL PANEL -->
-    <section class="section">
-      <div class="section-head">
-        <h2>Verifica Tecnica Modelli</h2>
-        <span class="section-sub">Confronto inter-modello (gg 1–15) e teleconnessione atlantica (NAO)</span>
-      </div>
+    <!-- COLLAPSIBLE TECHNICAL DETAILS -->
+    <details class="tech-accordion" id="tech-details">
+      <summary class="tech-summary">
+        <span>Dettagli tecnici · Modelli &amp; NAO</span>
+        <span class="badge" id="agreement-badge">—</span>
+      </summary>
       <div class="tech-grid">
         <div class="tech-card">
           <div class="tech-card-head">
-            <h3>Confronto Modelli · Giorni 1–15</h3>
-            <span class="badge" id="agreement-badge">—</span>
+            <h3>Modelli (gg 1–15)</h3>
           </div>
-          <p class="tech-note" id="agreement-note"></p>
           <div class="table-wrap">
             <table class="models-table" id="models-table">
               <thead>
                 <tr>
                   <th>Modello</th>
-                  <th class="num">Membri</th>
-                  <th class="num">Min / Max</th>
-                  <th class="num">Pioggia 15gg</th>
-                  <th class="num">MSLP</th>
+                  <th class="num">Min/Max</th>
+                  <th class="num">Pioggia</th>
+                  <th class="num">hPa</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -115,28 +93,17 @@
 
         <div class="tech-card">
           <div class="tech-card-head">
-            <h3>Indice NAO (Azzorre – Islanda)</h3>
-            <span class="badge badge-neutral">GEFS 31m</span>
+            <h3>Indice NAO</h3>
+            <span class="nao-inline" id="nao-inline">—</span>
           </div>
-          <div class="nao-stats" id="nao-stats"></div>
-          <div class="chart-container chart-small" id="nao-chart"></div>
-          <p class="tech-footnote">
-            <strong>NAO+</strong> favorisce alta pressione sul Mediterraneo;
-            <strong>NAO−</strong> apre la porta a saccature atlantiche e piogge sul Tirreno.
-          </p>
+          <div class="chart-container" id="nao-chart"></div>
+          <div class="nao-hint">NAO+ = Alta pressione · NAO− = Atlantico/Piogge</div>
         </div>
       </div>
-    </section>
+    </details>
 
-    <!-- FOOTER -->
     <footer class="footer">
-      <p>
-        <strong>Nota meteorologica:</strong> fino al giorno 15 i dati combinano 4 sistemi ensemble indipendenti (ECMWF IFS, ECMWF AIFS, NOAA GEFS, GEM);
-        dal giorno 16 al 30 l'estensione si basa su NOAA GEFS (31 membri) e va letta come <em>tendenza di regime</em>, non come previsione deterministica del singolo giorno.
-      </p>
-      <p class="footer-sub">
-        Dati: Open-Meteo Ensemble API &amp; ERA5 1991–2020 · Aggiornamento automatico ogni lunedì alle 07:00 CET via GitHub Actions.
-      </p>
+      Open-Meteo Ensemble (ECMWF · AIFS · GEFS · GEM) · Auto-update lunedì 07:00
     </footer>
   </div>
 
