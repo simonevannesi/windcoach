@@ -242,20 +242,20 @@ def classify_member_regime(m: dict, clim_tmean: float) -> str:
     wdir = m["wdir"]
     wspd = m["wspd"]
 
-    # 1. Perturbato / Flusso Atlantico-Tirrenico (piogge o bassa pressione umida)
+    # 1. Perturbato / Flusso Atlantico-Tirrenico (pioggia significativa >=5mm oppure >=2mm con pressione non alta)
     is_southerly_west = (wdir is not None and 110 <= wdir <= 275)
-    if prec >= 2.0 or (mslp <= 1011.0 and (prec >= 0.5 or is_southerly_west)):
+    if prec >= 5.0 or (prec >= 2.0 and mslp < 1017.0) or (mslp <= 1011.0 and (prec >= 0.8 or is_southerly_west)):
         return "atlantic_wet"
 
     # 2. Correnti da Nord-Est / Freddo secco (Tramontana - Grecale)
     is_ne = (wdir is not None and (wdir >= 335 or wdir <= 85))
-    if anom <= -2.0 and prec < 2.0:
+    if anom <= -2.0 and prec < 3.0:
         return "cold_ne"
-    if is_ne and anom <= -0.6 and (wspd is None or wspd >= 16.0) and prec < 1.5:
+    if is_ne and anom <= -0.6 and (wspd is None or wspd >= 16.0) and prec < 2.0:
         return "cold_ne"
 
     # 3. Alta Pressione / Stabile
-    if (mslp >= 1018.5 and prec < 1.2) or (mslp >= 1021.5 and prec < 2.0):
+    if (mslp >= 1019.0 and prec < 2.5) or (mslp >= 1022.0 and prec < 4.0):
         return "high_pressure"
 
     # 4. Variabile / Interlocutorio

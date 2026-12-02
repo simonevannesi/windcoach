@@ -118,11 +118,11 @@
     const mslp = m.mslp ?? 1015;
     const anom = m.tmean - climTmean;
     const isSW = m.wdir != null && m.wdir >= 110 && m.wdir <= 275;
-    if (m.prec >= 2.0 || (mslp <= 1011.0 && (m.prec >= 0.5 || isSW))) return 'atlantic_wet';
+    if (m.prec >= 5.0 || (m.prec >= 2.0 && mslp < 1017.0) || (mslp <= 1011.0 && (m.prec >= 0.8 || isSW))) return 'atlantic_wet';
     const isNE = m.wdir != null && (m.wdir >= 335 || m.wdir <= 85);
-    if (anom <= -2.0 && m.prec < 2.0) return 'cold_ne';
-    if (isNE && anom <= -0.6 && (m.wspd == null || m.wspd >= 16) && m.prec < 1.5) return 'cold_ne';
-    if ((mslp >= 1018.5 && m.prec < 1.2) || (mslp >= 1021.5 && m.prec < 2.0)) return 'high_pressure';
+    if (anom <= -2.0 && m.prec < 3.0) return 'cold_ne';
+    if (isNE && anom <= -0.6 && (m.wspd == null || m.wspd >= 16) && m.prec < 2.0) return 'cold_ne';
+    if ((mslp >= 1019.0 && m.prec < 2.5) || (mslp >= 1022.0 && m.prec < 4.0)) return 'high_pressure';
     return 'variable';
   }
 
