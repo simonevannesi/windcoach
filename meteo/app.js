@@ -224,8 +224,8 @@
     const x15 = x(14.5).toFixed(1);
     const splitLine = `
       <line x1="${x15}" y1="${pad.top}" x2="${x15}" y2="${pad.top + ch}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>
-      <text x="${Number(x15) - 5}" y="${pad.top + 10}" text-anchor="end" font-size="9.5" fill="#64748b" font-weight="600">4 Mod.</text>
-      <text x="${Number(x15) + 5}" y="${pad.top + 10}" text-anchor="start" font-size="9.5" fill="#64748b" font-weight="600">GEFS</text>
+      <text x="${Number(x15) - 5}" y="${pad.top + 10}" text-anchor="end" font-size="9.5" fill="#64748b" font-weight="600">← 4 modelli</text>
+      <text x="${Number(x15) + 5}" y="${pad.top + 10}" text-anchor="start" font-size="9.5" fill="#64748b" font-weight="600">Solo tendenza →</text>
     `;
 
     const xStep = mob ? 6 : 3;
@@ -385,8 +385,9 @@
     });
 
     const nao = data.nao;
-    const fmtNao = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}`);
-    document.getElementById('nao-inline').textContent = `1–15gg: ${fmtNao(nao.days_1_15)} · 16–30gg: ${fmtNao(nao.days_16_30)}`;
+    const naoWord = (v) => (v == null ? '—' : v >= 0.4 ? 'Chiusa' : v <= -0.4 ? 'Aperta' : 'Neutra');
+    const fmtNao = (v) => (v == null ? '—' : `${naoWord(v)} (${v > 0 ? '+' : ''}${v.toFixed(1)})`);
+    document.getElementById('nao-inline').textContent = `${fmtNao(nao.days_1_15)} → ${fmtNao(nao.days_16_30)}`;
 
     const container = document.getElementById('nao-chart');
     const daily = data.daily;
