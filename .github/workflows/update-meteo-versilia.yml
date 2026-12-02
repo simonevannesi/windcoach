@@ -1,0 +1,37 @@
+name: Aggiorna Outlook 30gg Versilia
+
+on:
+  schedule:
+    # Ogni lunedì alle 06:00 UTC (07:00 ora solare / 08:00 ora legale in Italia)
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-forecast:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Scarica ensemble multi-modello ed elabora outlook 30gg
+        run: python meteo/scripts/fetch_outlook.py
+
+      - name: Commit e push se aggiornato
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add meteo/data/outlook.json
+          if git diff --cached --quiet; then
+            echo "Nessun cambiamento nei dati."
+          else
+            git commit -m "chore(meteo): aggiornamento outlook 30gg $(date -u +'%Y-%m-%d')"
+            git push
+          fi
