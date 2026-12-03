@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const LAT = 43.87;
-  const LON = 10.24;
+  const LAT = 43.85;
+  const LON = 10.32;
   const AZORES = [37.74, -25.67];
   const ICELAND = [64.15, -21.94];
 
@@ -190,9 +190,11 @@
     const isSW = m.wdir != null && m.wdir >= 110 && m.wdir <= 275;
     if (m.prec >= 5.0 || (m.prec >= 2.0 && mslp < 1017.0) || (mslp <= 1011.0 && (m.prec >= 0.8 || isSW))) return 'atlantic_wet';
     const isNE = m.wdir != null && (m.wdir >= 335 || m.wdir <= 85);
-    if (anom <= -2.0 && m.prec < 3.0) return 'cold_ne';
-    if (isNE && anom <= -0.6 && (m.wspd == null || m.wspd >= 16) && m.prec < 2.0) return 'cold_ne';
-    if ((mslp >= 1019.0 && m.prec < 2.5) || (mslp >= 1022.0 && m.prec < 4.0)) return 'high_pressure';
+    const isWindyNE = isNE && m.wspd != null && m.wspd >= 18.0;
+    if ((mslp >= 1021.0 && m.prec < 2.5 && !isWindyNE) || (mslp >= 1024.0 && m.prec < 4.0 && !isWindyNE)) return 'high_pressure';
+    if (isWindyNE && anom <= -0.6 && m.prec < 2.5) return 'cold_ne';
+    if (anom <= -2.5 && mslp < 1021.0 && m.prec < 3.0) return 'cold_ne';
+    if (mslp >= 1018.5 && m.prec < 2.0) return 'high_pressure';
     return 'variable';
   }
 

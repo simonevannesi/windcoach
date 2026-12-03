@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CLIM_PATH = ROOT / "data" / "climatology.json"
 OUT_PATH = ROOT / "data" / "outlook.json"
 
-LAT = 43.87
-LON = 10.24
+LAT = 43.85
+LON = 10.32
 LOCATION_NAME = "Versilia / Viareggio / Massa"
 REGION_NAME = "Costa Nord Toscana"
 
@@ -298,13 +298,18 @@ def classify_member_regime(m: dict, clim_tmean: float) -> str:
     if prec >= 5.0 or (prec >= 2.0 and mslp < 1017.0) or (mslp <= 1011.0 and (prec >= 0.8 or is_southerly_west)):
         return "atlantic_wet"
 
+    # Alta pressione forte e calma (anche con inversione termica notturna!)
     is_ne = (wdir is not None and (wdir >= 335 or wdir <= 85))
-    if anom <= -2.0 and prec < 3.0:
+    is_windy_ne = is_ne and (wspd is not None and wspd >= 18.0)
+    if (mslp >= 1021.0 and prec < 2.5 and not is_windy_ne) or (mslp >= 1024.0 and prec < 4.0 and not is_windy_ne):
+        return "high_pressure"
+
+    if is_windy_ne and anom <= -0.6 and prec < 2.5:
         return "cold_ne"
-    if is_ne and anom <= -0.6 and (wspd is None or wspd >= 16.0) and prec < 2.0:
+    if anom <= -2.5 and mslp < 1021.0 and prec < 3.0:
         return "cold_ne"
 
-    if (mslp >= 1019.0 and prec < 2.5) or (mslp >= 1022.0 and prec < 4.0):
+    if mslp >= 1018.5 and prec < 2.0:
         return "high_pressure"
 
     return "variable"

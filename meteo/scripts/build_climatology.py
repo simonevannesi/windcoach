@@ -12,8 +12,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-LAT = 43.87
-LON = 10.24
+LAT = 43.85
+LON = 10.32
 START_DATE = "1991-01-01"
 END_DATE = "2020-12-31"
 
