@@ -581,7 +581,7 @@
     setupTempToggle();
     setupRefreshButton();
     try {
-      const res = await fetch(`${DATA_URL}?t=${Date.now()}`);
+      const res = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       cachedData = await res.json();
       renderDashboard(cachedData);
